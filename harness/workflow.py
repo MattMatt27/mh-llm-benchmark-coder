@@ -20,6 +20,7 @@ from .prompts import (
     CLUSTER_DEFINITIONS,
     build_cluster_prompt,
     build_cluster_schema,
+    build_inclusion_assessment_prompt,
     build_system_sections,
     build_validation_fix_prompt,
     build_web_verification_prompt,
@@ -43,11 +44,15 @@ class CodingWorkflow:
         config: HarnessConfig,
         paper_path: Path,
         output_dir: Path,
+        benchmark_name: str = "",
+        prepopulated_fields: dict | None = None,
     ):
         self.provider = provider
         self.config = config
         self.paper_path = paper_path
         self.output_dir = output_dir
+        self.benchmark_name = benchmark_name
+        self.prepopulated_fields = prepopulated_fields or {}
         self.messages: list[Message] = []
         self.coded_fields: dict = {}
         self.external_sources: list[str] = []
@@ -72,7 +77,32 @@ class CodingWorkflow:
         # Phase 2: Load data dictionary and build system prompt
         print("  Phase 2: Loading data dictionary...")
         data_dict = self.config.data_dictionary_path.read_text(encoding="utf-8")
-        system_sections = build_system_sections(data_dict, paper_text)
+        inclusion_criteria = ""
+        if (
+            hasattr(self.config, "inclusion_criteria_path")
+            and self.config.inclusion_criteria_path
+            and self.config.inclusion_criteria_path.exists()
+        ):
+            inclusion_criteria = self.config.inclusion_criteria_path.read_text(
+                encoding="utf-8"
+            )
+        system_sections = build_system_sections(
+            data_dict,
+            paper_text,
+            benchmark_name=self.benchmark_name,
+            inclusion_criteria=inclusion_criteria,
+        )
+
+        # Inject prepopulated fields
+        if self.prepopulated_fields:
+            for field_name, value in self.prepopulated_fields.items():
+                self.coded_fields[field_name] = {
+                    "value": value,
+                    "evidence": [],
+                    "confidence": "high",
+                    "notes": "Prepopulated from input CSV.",
+                    "source": "prepopulated",
+                }
         self.system = self.provider.format_system_with_cache(system_sections)
         self.system_hash = hashlib.sha256(
             json.dumps(
@@ -108,6 +138,13 @@ class CodingWorkflow:
             self._phase_web_verification()
         else:
             print("  Phase 3: Web verification (skipped)")
+
+        # Phase 3.5: Inclusion criteria assessment
+        if inclusion_criteria:
+            print("  Phase 3.5: Inclusion criteria assessment...")
+            self._phase_inclusion_assessment()
+        else:
+            print("  Phase 3.5: Inclusion assessment (skipped, no criteria)")
 
         # Phase 4: Systematic coding
         for cluster_num in range(1, 10):
@@ -165,6 +202,62 @@ class CodingWorkflow:
                 f"Could not extract readable text from {self.paper_path}"
             )
         return text
+
+    @staticmethod
+    def _strip_markdown_fences(text: str) -> str:
+        """Strip markdown code fences from a response, returning raw JSON."""
+        text = text.strip()
+        if text.startswith("```"):
+            lines = text.split("\n")
+            json_lines = []
+            in_block = False
+            for line in lines:
+                if line.startswith("```") and not in_block:
+                    in_block = True
+                    continue
+                elif line.startswith("```") and in_block:
+                    break
+                elif in_block:
+                    json_lines.append(line)
+            if json_lines:
+                return "\n".join(json_lines)
+        return text
+
+    def _phase_inclusion_assessment(self):
+        """Phase 3.5: Assess whether the benchmark meets inclusion criteria."""
+        prompt = build_inclusion_assessment_prompt(self.benchmark_name)
+        self.messages.append(Message(role="user", content=prompt))
+
+        response = self.provider.send(
+            system=self.system,
+            messages=self.messages,
+        )
+        self._track_usage(response)
+        self.transcript.log_turn(
+            phase="inclusion_assessment",
+            turn_type="inclusion_assessment",
+            cluster_num=None,
+            prompt=prompt,
+            response=response,
+            system_hash=self.system_hash,
+        )
+        self.messages.append(
+            Message(role="assistant", content=response.content)
+        )
+
+        raw = self._strip_markdown_fences(response.content)
+        try:
+            assessment = json.loads(raw)
+            self.coded_fields.update(assessment)
+            result = assessment.get("challenges_inclusion", {}).get("value", "")
+            if result == "challenges_criteria":
+                notes = assessment.get("challenges_inclusion", {}).get("notes", "")
+                print(f"    ⚠ Model challenges inclusion: {notes[:100]}...")
+        except json.JSONDecodeError:
+            self.transcript.log_error(
+                "inclusion_assessment",
+                f"Failed to parse JSON response: {response.content[:500]}",
+            )
 
     def _track_usage(self, response: Response):
         """Accumulate token usage from a response."""
@@ -235,7 +328,13 @@ class CodingWorkflow:
 
     def _phase_code_cluster(self, cluster_num: int):
         """Phase 4: Code one cluster in one conversation turn."""
-        prompt = build_cluster_prompt(cluster_num)
+        skip_fields = set(self.prepopulated_fields.keys())
+        prompt = build_cluster_prompt(cluster_num, skip_fields=skip_fields)
+
+        if prompt is None:
+            # All fields in this cluster are prepopulated
+            print(f"    Cluster {cluster_num}: all fields prepopulated, skipping.")
+            return
         self.messages.append(Message(role="user", content=prompt))
 
         response = self.provider.send(
@@ -256,31 +355,11 @@ class CodingWorkflow:
         )
 
         # Parse the JSON response
+        raw = self._strip_markdown_fences(response.content)
         try:
-            cluster_coding = json.loads(response.content)
+            cluster_coding = json.loads(raw)
             self.coded_fields.update(cluster_coding)
         except json.JSONDecodeError:
-            # Try to extract JSON from markdown-fenced response
-            text = response.content.strip()
-            if text.startswith("```"):
-                lines = text.split("\n")
-                json_lines = []
-                in_block = False
-                for line in lines:
-                    if line.startswith("```") and not in_block:
-                        in_block = True
-                        continue
-                    elif line.startswith("```") and in_block:
-                        break
-                    elif in_block:
-                        json_lines.append(line)
-                try:
-                    cluster_coding = json.loads("\n".join(json_lines))
-                    self.coded_fields.update(cluster_coding)
-                    return
-                except json.JSONDecodeError:
-                    pass
-
             self.transcript.log_error(
                 f"cluster_{cluster_num}",
                 f"Failed to parse JSON response: {response.content[:500]}",
@@ -308,8 +387,9 @@ class CodingWorkflow:
             self.messages.append(
                 Message(role="assistant", content=retry_response.content)
             )
+            retry_raw = self._strip_markdown_fences(retry_response.content)
             try:
-                cluster_coding = json.loads(retry_response.content)
+                cluster_coding = json.loads(retry_raw)
                 self.coded_fields.update(cluster_coding)
             except json.JSONDecodeError:
                 self.transcript.log_error(
@@ -395,6 +475,29 @@ class CodingWorkflow:
             "token_usage": self.total_usage,
         }
 
+        # Pre-coding field: inclusion assessment
+        if "challenges_inclusion" in coded:
+            ci = coded["challenges_inclusion"]
+            evidence = ci.get("evidence", [])
+            if isinstance(evidence, str):
+                evidence = [evidence] if evidence.strip() else []
+            entry = {
+                "value": ci.get("value", ""),
+                "evidence": evidence,
+                "confidence": ci.get("confidence", ""),
+                "notes": ci.get("notes", ""),
+            }
+            if ci.get("source"):
+                entry["source"] = ci["source"]
+            output["coded_fields"]["challenges_inclusion"] = entry
+        else:
+            output["coded_fields"]["challenges_inclusion"] = {
+                "value": "",
+                "evidence": [],
+                "confidence": "",
+                "notes": "MISSING - not coded",
+            }
+
         # All fields in cluster order
         for cluster_num in range(1, 10):
             for field_name in CLUSTER_DEFINITIONS[cluster_num]["fields"]:
@@ -402,12 +505,15 @@ class CodingWorkflow:
                     evidence = coded[field_name].get("evidence", [])
                     if isinstance(evidence, str):
                         evidence = [evidence] if evidence.strip() else []
-                    output["coded_fields"][field_name] = {
+                    entry = {
                         "value": coded[field_name].get("value", ""),
                         "evidence": evidence,
                         "confidence": coded[field_name].get("confidence", ""),
                         "notes": coded[field_name].get("notes", ""),
                     }
+                    if coded[field_name].get("source"):
+                        entry["source"] = coded[field_name]["source"]
+                    output["coded_fields"][field_name] = entry
                 else:
                     output["coded_fields"][field_name] = {
                         "value": "",

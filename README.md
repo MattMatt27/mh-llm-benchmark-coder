@@ -1,5 +1,13 @@
 # mh-llm-benchmark-coder
 
+> **Status: archived research artifact.** This repository documents the AI-assisted
+> extraction workflow preregistered for *Mental Health Benchmarks for Large Language
+> Models: A Scoping Review* (OSF: [10.17605/OSF.IO/CZB7V](https://doi.org/10.17605/OSF.IO/CZB7V)).
+> In our evaluation, model-generated codings were not sufficiently reliable to serve as
+> final extraction decisions, and all final codings were produced by human reviewers
+> (see the paper's Supplementary Section S6). It is shared for transparency and
+> reproducibility, not as a validated extraction tool, and is not maintained.
+
 Model-agnostic harness for systematically coding academic papers using LLMs. Runs multiple providers across repeated passes with structured evidence extraction, intra-model reliability analysis, and blind human annotation codebook generation.
 
 ## Overview
@@ -34,6 +42,7 @@ mh-llm-benchmark-coder/
 │   ├── providers/
 │   │   ├── base.py             # Abstract provider interface
 │   │   ├── anthropic_provider.py   # Anthropic (with prompt caching)
+│   │   ├── openai_provider.py      # OpenAI
 │   │   └── google_provider.py      # Google (with context caching)
 │   ├── prompts.py              # System prompt, cluster prompts, JSON schemas
 │   ├── verification.py         # Structured web verification protocols
@@ -70,6 +79,7 @@ Create a `.env` file with your API keys:
 
 ```
 ANTHROPIC_API_KEY=sk-ant-...
+OPENAI_API_KEY=sk-proj-...
 GOOGLE_API_KEY=AIza...
 ```
 

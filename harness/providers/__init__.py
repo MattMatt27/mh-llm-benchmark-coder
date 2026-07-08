@@ -9,5 +9,8 @@ def create_provider(model_config: ModelConfig) -> BaseProvider:
     elif model_config.provider == "google":
         from .google_provider import GoogleProvider
         return GoogleProvider(model_config)
+    elif model_config.provider == "openai":
+        from .openai_provider import OpenAIProvider
+        return OpenAIProvider(model_config)
     else:
         raise ValueError(f"Unknown provider: {model_config.provider}")

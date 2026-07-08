@@ -4,12 +4,21 @@
 # Environment variables / secrets
 .env
 
-# Outputs (generated data, large files)
+# Outputs (generated data; run transcripts embed full text of copyrighted
+# papers and are not distributed — see README)
 outputs/
 
-# Research materials (not public yet)
-references/data_dictionary.md
+# Source paper PDFs and per-paper data (copyright; the extraction dataset
+# is available on OSF — see README)
 papers/
+data/
+docs/
+
+# Internal planning documents
+review-app/
+
+# Local analysis results (aggregates live in the paper's supplement/OSF)
+results/
 
 # Python
 __pycache__/

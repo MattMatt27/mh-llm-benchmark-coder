@@ -34,11 +34,14 @@ BINARY_FIELDS = [
     "format_case_vignette",
     "format_open_ended_generation",
     "format_classification_labeling",
+    "is_test",
+    "is_dataset",
     "lang_english",
-    "lang_chinese",
+    "lang_mandarin",
     "lang_other",
     "data_exam_educational",
     "data_clinical_records",
+    "data_clinical_interviews",
     "data_social_media",
     "data_crowdsourced_research",
     "data_synthetic_expert",
@@ -60,7 +63,7 @@ BINARY_FIELDS = [
 ]
 
 CATEGORICAL_FIELDS = {
-    "benchmark_type": ["test", "dataset"],
+    "challenges_inclusion": ["meets_criteria", "challenges_criteria"],
     "modality": ["text", "audio", "video", "multimodal"],
     "evaluation_method": ["automatic", "rated_output"],
     "availability_level": ["fully_open", "documented_restricted", "report_only"],

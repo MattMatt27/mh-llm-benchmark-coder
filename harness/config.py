@@ -30,6 +30,8 @@ class HarnessConfig:
     models: list[ModelConfig] = field(default_factory=list)
     papers_dir: Path = Path("./papers")
     data_dictionary_path: Path = Path("./references/data_dictionary.md")
+    inclusion_criteria_path: Path | None = None
+    input_csv: Path | None = None
     outputs_dir: Path = Path("./outputs")
     repeats: int = 3
     web_verification: WebVerificationConfig = field(
@@ -69,12 +71,17 @@ def load_config(path: str = "config.yaml") -> HarnessConfig:
     batch = raw.get("batch", {})
     web_cfg = raw.get("web_verification", {})
 
+    inclusion_criteria = paths.get("inclusion_criteria")
+    input_csv = paths.get("input_csv")
+
     return HarnessConfig(
         models=models,
         papers_dir=Path(paths.get("papers_dir", "./papers")),
         data_dictionary_path=Path(
             paths.get("data_dictionary", "./references/data_dictionary.md")
         ),
+        inclusion_criteria_path=Path(inclusion_criteria) if inclusion_criteria else None,
+        input_csv=Path(input_csv) if input_csv else None,
         outputs_dir=Path(paths.get("outputs_dir", "./outputs")),
         repeats=batch.get("repeats", 3),
         web_verification=WebVerificationConfig(
