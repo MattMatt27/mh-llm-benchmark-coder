@@ -7,6 +7,11 @@
 > final extraction decisions, and all final codings were produced by human reviewers
 > (see the paper's Supplementary Section S6). It is shared for transparency and
 > reproducibility, not as a validated extraction tool, and is not maintained.
+>
+> **Note on the data dictionary**: `references/data_dictionary.md` is the working version used
+> by this harness, one iteration before the final locked extraction dictionary. The final
+> dictionary — the version used for all human coding and reported results — is published in the
+> paper's Supplementary Appendix (Section S4) and on the OSF project.
 
 Model-agnostic harness for systematically coding academic papers using LLMs. Runs multiple providers across repeated passes with structured evidence extraction, intra-model reliability analysis, and blind human annotation codebook generation.
 
